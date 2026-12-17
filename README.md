@@ -32,17 +32,22 @@ It replaces the released jar as it is: same plugin name, data, commands, permiss
 - **A dead player, and one whose inventory another plugin holds, gets nothing until it is over.** The second is any
   player with one of the metadata keys of `unclaimed_delivery_hold_metadata`: FroqCore's `froq-held` covers duels,
   parkour runs and spectating, so a key never lands in a duel kit or among the parkour tools.
-- Never twice: the keys are taken off the account first, the row is read back (the database layer prints a failed
-  write and does not report it), only then are they put in the inventory, and the player's file is saved in the same
-  tick. A row that was not written is tried again every save interval, and nothing is handed over meanwhile.
+- **Exactly once, also across a crash.** The keys and a receipt (an id and the amount, in the player's own data) are
+  saved together in the player's file; then the amount is taken off the account together with the receipt's id
+  (`last_delivery`, a column added by itself to `key_storage`); once the database has it, read back since the
+  database layer prints a failed write and does not report it, the receipt goes. A receipt found later was cut off:
+  its amount is taken off unless the account already names its id. A row that was not written is tried again every
+  save interval, and nothing more of that key is handed over meanwhile.
 - A cached account is never replaced by a row read from the database. The caches of the crate cooldowns, the reward
   cooldowns and the reward limits work on the same class, so a quick relog no longer takes those back either.
 - `cratekey redeem` hands over what fits instead of all or nothing. Virtual keys, `get`, `drop` and `remove` are as
   before.
 
-**What can still be lost:** a waiting key, when the server process dies in the few ticks between the database's answer
-and the save of the player's file (never doubled); and a key that went straight into the inventory, with everything
-else picked up since the player's last save, as any item.
+**What can still be lost:** in a crash only, a key that went straight into the inventory, with everything else picked
+up since the player's last save, as any item; and one that had to wait, in the milliseconds before the database has it.
+
+**Back to the released jar:** it runs on the same data, the extra column is left alone; unclaimed keys then wait for the
+redeem command again.
 
 **Settings**, in `config/keys.core.yml`, added by itself to an existing file:
 

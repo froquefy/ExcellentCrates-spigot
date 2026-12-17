@@ -31,6 +31,7 @@ public class KeyStorageSQLRepository implements SQLRepository<UUID, Identifier, 
             .withColumn(KeyStorageDBSchema.KEY_ID)
             .withColumn(KeyStorageDBSchema.VIRTUAL_BALANCE)
             .withColumn(KeyStorageDBSchema.UNCLAIMED_AMOUNT)
+            .withColumn(KeyStorageDBSchema.LAST_DELIVERY)
             .build();
     }
 

@@ -29,7 +29,7 @@ class KeyStorageCachedDataServiceTest {
     /** One table in memory. Reads answer when told, writes fail silently when told, as the database layer does. */
     private static final class Rows extends KeyStorageSQLRepository {
 
-        final Map<Identifier, int[]>         rows      = new ConcurrentHashMap<>();
+        final Map<Identifier, StoredKey>     rows      = new ConcurrentHashMap<>();
         final List<CompletableFuture<Void>>  heldReads = new ArrayList<>();
         boolean                              holdReads;
         boolean                              writesFail;
@@ -39,7 +39,7 @@ class KeyStorageCachedDataServiceTest {
         }
 
         private Optional<StoredKey> row(UUID player, Identifier key) {
-            return Optional.ofNullable(this.rows.get(key)).map(row -> new StoredKey(player, key, row[0], row[1]));
+            return Optional.ofNullable(this.rows.get(key)).map(KeyStorageCachedDataServiceTest::copy);
         }
 
         private <T> CompletableFuture<T> answer(T value) {
@@ -68,8 +68,7 @@ class KeyStorageCachedDataServiceTest {
         @Override
         public CompletableFuture<Void> upsert(Collection<StoredKey> data) {
             if (!this.writesFail) {
-                data.forEach(key -> this.rows.put(key.getKeyId(),
-                    new int[]{key.getVirtualBalance(), key.getUnclaimedAmount()}));
+                data.forEach(key -> this.rows.put(key.getKeyId(), copy(key)));
             }
             return CompletableFuture.completedFuture(null);
         }
@@ -77,6 +76,11 @@ class KeyStorageCachedDataServiceTest {
 
     private final Rows                        rows    = new Rows();
     private final KeyStorageCachedDataService service = new KeyStorageCachedDataService(this.rows, Duration.ofMinutes(15));
+
+    private static StoredKey copy(StoredKey key) {
+        return new StoredKey(key.getOwnerId(), key.getKeyId(), key.getVirtualBalance(), key.getUnclaimedAmount(),
+            key.getLastDelivery());
+    }
 
     private StoredKey cached() {
         return this.service.getCached(PLAYER, KEY).orElseThrow();
@@ -91,10 +95,10 @@ class KeyStorageCachedDataServiceTest {
 
     @Test
     void loginKeepsAnAccountChangedAndNotSavedYet() {
-        this.rows.rows.put(KEY, new int[]{0, 2});
+        this.rows.rows.put(KEY, new StoredKey(PLAYER, KEY, 0, 2, ""));
         this.service.loadAndCacheAsync(PLAYER, CacheStrategy.TEMPORARY).join();
         StoredKey account = this.cached();
-        assertEquals(2, account.takeUnclaimedAmount(2));
+        account.takeDelivered("a", 2);
         this.service.markDirty(account);
 
         this.service.loadAndCacheAsync(PLAYER, CacheStrategy.TEMPORARY).join(); // the relog, before the save
@@ -105,7 +109,7 @@ class KeyStorageCachedDataServiceTest {
 
     @Test
     void aRowReadBeforeAGiveDoesNotReplaceIt() {
-        this.rows.rows.put(KEY, new int[]{0, 1});
+        this.rows.rows.put(KEY, new StoredKey(PLAYER, KEY, 0, 1, ""));
         this.rows.holdReads = true;
         CompletableFuture<List<StoredKey>> login = this.service.loadAndCacheAsync(PLAYER, CacheStrategy.TEMPORARY);
         this.rows.holdReads = false;
@@ -114,7 +118,7 @@ class KeyStorageCachedDataServiceTest {
         login.join();
 
         assertEquals(4, this.cached().getUnclaimedAmount());
-        assertEquals(4, this.rows.rows.get(KEY)[1]);
+        assertEquals(4, this.rows.rows.get(KEY).getUnclaimedAmount());
     }
 
     @Test
@@ -126,7 +130,7 @@ class KeyStorageCachedDataServiceTest {
         this.rows.releaseReads();
 
         assertEquals(4, this.cached().getUnclaimedAmount());
-        assertEquals(4, this.rows.rows.get(KEY)[1]);
+        assertEquals(4, this.rows.rows.get(KEY).getUnclaimedAmount());
     }
 
     @Test
@@ -140,17 +144,35 @@ class KeyStorageCachedDataServiceTest {
 
         this.rows.writesFail = false;
         this.service.saveDirtyData().join();
-        assertEquals(1, this.rows.rows.get(KEY)[1]);
+        assertEquals(1, this.rows.rows.get(KEY).getUnclaimedAmount());
         assertTrue(this.service.saveNow(account).join());
     }
 
     @Test
+    void aHandOverIsTakenOnceAlsoAfterACrash() {
+        this.rows.rows.put(KEY, new StoredKey(PLAYER, KEY, 0, 5, "earlier"));
+        StoredKey account = this.service.loadOrCreateAndCacheAsync(PLAYER, KEY, CacheStrategy.PERMANENT).join();
+        account.takeDelivered("a", 2);
+        account.takeDelivered("a", 2);
+        assertEquals(3, account.getUnclaimedAmount());
+
+        // Cut off before the save: the row knows nothing of the hand-over, and the receipt settles it.
+        StoredKey uncommitted = copy(this.rows.rows.get(KEY));
+        uncommitted.takeDelivered("a", 2);
+        assertEquals(3, uncommitted.getUnclaimedAmount());
+
+        // Cut off after it: the row names the hand-over, also once more keys were given meanwhile.
+        assertTrue(this.service.saveNow(account).join());
+        StoredKey committed = copy(this.rows.rows.get(KEY));
+        committed.addUnclaimedAmount(2);
+        committed.takeDelivered("a", 2);
+        assertEquals(5, committed.getUnclaimedAmount());
+    }
+
+    @Test
     void takingNeverGoesBelowZero() {
-        StoredKey account = new StoredKey(PLAYER, KEY, 0, 3);
-        assertEquals(0, account.takeUnclaimedAmount(0));
-        assertEquals(2, account.takeUnclaimedAmount(2));
-        assertEquals(1, account.takeUnclaimedAmount(64));
-        assertEquals(0, account.takeUnclaimedAmount(64));
+        StoredKey account = new StoredKey(PLAYER, KEY, 0, 3, "");
+        account.takeDelivered("a", 64);
         assertEquals(0, account.getUnclaimedAmount());
     }
 }
