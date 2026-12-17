@@ -16,11 +16,14 @@ public class StoredKey implements OwnableData<UUID, Identifier> {
     private int virtualBalance;
     private int unclaimedAmount;
 
-    public StoredKey(UUID ownerId, Identifier id, int virtualBalance, int unclaimedAmount) {
+    private String lastDelivery;
+
+    public StoredKey(UUID ownerId, Identifier id, int virtualBalance, int unclaimedAmount, String lastDelivery) {
         this.ownerId = ownerId;
         this.keyId = id;
         this.virtualBalance = virtualBalance;
         this.unclaimedAmount = unclaimedAmount;
+        this.lastDelivery = lastDelivery;
     }
 
     /**
@@ -30,7 +33,7 @@ public class StoredKey implements OwnableData<UUID, Identifier> {
      * @param id      the ID of the key
      */
     public StoredKey(UUID ownerId, Identifier id) {
-        this(ownerId, id, 0, 0);
+        this(ownerId, id, 0, 0, "");
     }
 
     @Override
@@ -53,7 +56,8 @@ public class StoredKey implements OwnableData<UUID, Identifier> {
 
     public boolean sameAmounts(StoredKey other) {
         return this.getVirtualBalance() == other.getVirtualBalance() &&
-            this.getUnclaimedAmount() == other.getUnclaimedAmount();
+            this.getUnclaimedAmount() == other.getUnclaimedAmount() &&
+            this.getLastDelivery().equals(other.getLastDelivery());
     }
 
     public synchronized int getVirtualBalance() {
@@ -80,14 +84,18 @@ public class StoredKey implements OwnableData<UUID, Identifier> {
         this.unclaimedAmount += amount;
     }
 
+    public synchronized String getLastDelivery() {
+        return this.lastDelivery;
+    }
+
     /**
-     * Takes up to the given amount off the unclaimed keys.
-     *
-     * @return how many were taken
+     * Takes keys that were handed over off the unclaimed amount, once per hand-over: one taken already changes
+     * nothing.
      */
-    public synchronized int takeUnclaimedAmount(int max) {
-        int taken = Math.clamp(max, 0, Math.max(0, this.unclaimedAmount));
-        this.unclaimedAmount -= taken;
-        return taken;
+    public synchronized void takeDelivered(String deliveryId, int amount) {
+        if (this.lastDelivery.equals(deliveryId)) return;
+
+        this.unclaimedAmount = Math.max(0, this.unclaimedAmount - amount);
+        this.lastDelivery = deliveryId;
     }
 }

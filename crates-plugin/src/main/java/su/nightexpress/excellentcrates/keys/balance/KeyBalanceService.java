@@ -45,7 +45,7 @@ public class KeyBalanceService {
     private final KeyMessageDispatcher        dispatcher;
     private final ReadOnlySettings<KeyCoreSettings> settings;
 
-    /** Keys that wait for the server thread: a give that was asked for, a delivery taken off its account. */
+    /** Gives that were asked for and wait for the server thread. */
     private final Set<PendingKeys>             pending = ConcurrentHashMap.newKeySet();
     /** Keys being written to an account. */
     private final Set<CompletableFuture<Void>> keeping = ConcurrentHashMap.newKeySet();
@@ -159,48 +159,61 @@ public class KeyBalanceService {
      */
     public int deliverUnclaimed(Player player, CrateKey key) {
         StoredKey storedKey = this.storageService.getCached(player.getUniqueId(), key.getId()).orElse(null);
-        if (storedKey == null || storedKey.getUnclaimedAmount() <= 0) return 0;
+        if (storedKey == null) return 0;
 
         // The account may have been loaded while the player was joining, with a time to live.
         this.storageService.updateCacheStrategy(storedKey, CacheStrategy.PERMANENT);
 
-        this.deliverUnclaimed(player, key, storedKey, true);
-        return storedKey.getUnclaimedAmount();
+        int given = this.deliverUnclaimed(player, key, storedKey, true);
+        // While the last hand-over is being settled the amount is not final: the next round tells.
+        return KeyDelivery.read(player, key).isPresent() && given == 0 ? 0 : storedKey.getUnclaimedAmount();
     }
 
     /**
-     * Takes the keys off the account, and hands them over only once the database has that: a crash in between
-     * can not double a key.
+     * Puts the keys and a receipt in the player's hands and saves both in the player's file, then takes the keys
+     * off the account under the receipt's id. Whatever a crash cuts off, the next call settles.
      */
     private int deliverUnclaimed(Player player, CrateKey key, StoredKey storedKey, boolean notify) {
-        ItemStack keyItem = this.itemService.createTaggedItem(key).orElse(null);
-        if (keyItem == null) return 0;
+        KeyDelivery unsettled = KeyDelivery.read(player, key).orElse(null);
+        if (unsettled != null) {
+            this.settleDelivery(player, key, storedKey, unsettled);
+            return 0;
+        }
 
-        int taken = storedKey.takeUnclaimedAmount(this.countSpace(player, keyItem));
-        if (taken <= 0) return 0;
+        int unclaimed = storedKey.getUnclaimedAmount();
+        if (unclaimed <= 0) return 0;
 
-        PendingKeys delivery = this.addPending(player.getUniqueId(), key, taken);
-        this.storageService.saveNow(storedKey).thenAccept(saved -> this.plugin.runTask(() -> {
-            if (!this.pending.remove(delivery)) return;
+        int given = this.putInInventory(player, key, unclaimed);
+        if (given <= 0) return 0;
 
-            Player receiver = saved ? Players.getPlayer(delivery.playerId) : null;
-            int given = receiver == null ? 0 : this.putInInventory(receiver, key, taken);
-            if (given < taken) {
-                this.keepUnclaimed(delivery.playerId, key, taken - given);
-            }
-            if (receiver == null || given <= 0) return;
+        KeyDelivery delivery = KeyDelivery.of(given);
+        delivery.write(player, key);
+        player.saveData();
+        this.settleDelivery(player, key, storedKey, delivery);
 
-            receiver.saveData(); // The account no longer has these keys, so the player's file must.
-            if (notify) {
-                this.notifyAmount(receiver, key, KeyLang.KEY_GIVE_DELIVERED, given);
-            }
-        }));
+        if (notify) {
+            this.notifyAmount(player, key, KeyLang.KEY_GIVE_DELIVERED, given);
+        }
+        return given;
+    }
 
-        return taken;
+    private void settleDelivery(Player player, CrateKey key, StoredKey storedKey, KeyDelivery delivery) {
+        storedKey.takeDelivered(delivery.id(), delivery.amount());
+
+        this.storageService.saveNow(storedKey).thenAccept(saved -> {
+            if (!saved) return;
+
+            // A player who left meanwhile keeps the receipt, and the next join settles it: nothing is taken twice.
+            this.plugin.runTask(() -> {
+                if (player.isOnline() && KeyDelivery.read(player, key).filter(delivery::equals).isPresent()) {
+                    KeyDelivery.remove(player, key);
+                }
+            });
+        });
     }
 
     /**
-     * Stops what is on its way and puts it on the accounts. For the shutdown, when no task runs any more.
+     * Puts the gives that did not run yet on the accounts. For the shutdown, when no task runs any more.
      */
     public void returnPending() {
         this.pending.forEach(keys -> {

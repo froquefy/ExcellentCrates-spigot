@@ -23,6 +23,9 @@ public final class KeyStorageDBSchema {
     public static final Column<Integer> VIRTUAL_BALANCE  = Column.intType("virtual_balance").defaultValue(0).build();
     public static final Column<Integer> UNCLAIMED_AMOUNT = Column.intType("unclaimed_amount").defaultValue(0).build();
 
+    /** The id of the last hand-over taken off the unclaimed amount, written together with it. */
+    public static final Column<String> LAST_DELIVERY = Column.stringType("last_delivery", 36).defaultValue("").build();
+
     public static final RowMapper<StoredKey> STORED_KEY_MAPPER = resultSet -> {
         UUID ownerId = OWNER_ID.readOrThrow(resultSet);
         String keyIdRaw = KEY_ID.readOrThrow(resultSet);
@@ -32,7 +35,9 @@ public final class KeyStorageDBSchema {
         int virtualBalance = VIRTUAL_BALANCE.readOrThrow(resultSet);
         int unclaimedAmount = UNCLAIMED_AMOUNT.readOrThrow(resultSet);
 
-        return new StoredKey(ownerId, keyId, virtualBalance, unclaimedAmount);
+        String lastDelivery = LAST_DELIVERY.readOrThrow(resultSet);
+
+        return new StoredKey(ownerId, keyId, virtualBalance, unclaimedAmount, lastDelivery);
     };
 
     public static final InsertStatement<StoredKey> STORED_KEY_INSERT = InsertStatement.builder(StoredKey.class)
@@ -41,6 +46,7 @@ public final class KeyStorageDBSchema {
         .setString(KEY_ID, data -> data.getKeyId().value())
         .setInt(VIRTUAL_BALANCE, StoredKey::getVirtualBalance)
         .setInt(UNCLAIMED_AMOUNT, StoredKey::getUnclaimedAmount)
+        .setString(LAST_DELIVERY, StoredKey::getLastDelivery)
         .build();
 
     public static final SelectStatement<StoredKey> STORED_KEY_SELECT = SelectStatement.builder(STORED_KEY_MAPPER)
