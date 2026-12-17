@@ -1,23 +1,33 @@
 package su.nightexpress.excellentcrates.keys.balance;
 
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.NullMarked;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import su.nightexpress.engine.id.Identifier;
+import su.nightexpress.engine.placeholder.PlaceholderApplier;
 import su.nightexpress.engine1.action.ActionResult;
 import su.nightexpress.engine1.data.cache.CacheStrategy;
+import su.nightexpress.engine1.settings.ReadOnlySettings;
 import su.nightexpress.excellentcrates.api.CratesPlugin;
 import su.nightexpress.excellentcrates.api.key.CrateKey;
 import su.nightexpress.excellentcrates.api.key.balance.IKeyBalance;
+import su.nightexpress.excellentcrates.api.key.dispatcher.KeyMessageDispatcher;
+import su.nightexpress.excellentcrates.keys.config.settings.KeyCoreSettings;
 import su.nightexpress.excellentcrates.keys.item.KeyItemService;
 import su.nightexpress.excellentcrates.keys.lang.KeyLang;
 import su.nightexpress.excellentcrates.keys.storage.db.KeyStorageCachedDataService;
 import su.nightexpress.excellentcrates.keys.storage.model.StoredKey;
 import su.nightexpress.excellentcrates.util.InventoryUtils;
+import su.nightexpress.nightcore.locale.entry.MessageLocale;
 import su.nightexpress.nightcore.util.NumberUtil;
 import su.nightexpress.nightcore.util.Players;
 import su.nightexpress.nightcore.util.placeholder.CommonPlaceholders;
@@ -25,16 +35,31 @@ import su.nightexpress.nightcore.util.placeholder.CommonPlaceholders;
 @NullMarked
 public class KeyBalanceService {
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(KeyBalanceService.class);
+
+    private static final int SHUTDOWN_KEEP_SECONDS = 10;
+
     private final CratesPlugin                plugin;
     private final KeyStorageCachedDataService storageService;
     private final KeyItemService              itemService;
+    private final KeyMessageDispatcher        dispatcher;
+    private final ReadOnlySettings<KeyCoreSettings> settings;
+
+    /** Keys that wait for the server thread: a give that was asked for, a delivery taken off its account. */
+    private final Set<PendingKeys>             pending = ConcurrentHashMap.newKeySet();
+    /** Keys being written to an account. */
+    private final Set<CompletableFuture<Void>> keeping = ConcurrentHashMap.newKeySet();
 
     public KeyBalanceService(CratesPlugin plugin,
                              KeyStorageCachedDataService storageService,
-                             KeyItemService itemService) {
+                             KeyItemService itemService,
+                             KeyMessageDispatcher dispatcher,
+                             ReadOnlySettings<KeyCoreSettings> settings) {
         this.plugin = plugin;
         this.storageService = storageService;
         this.itemService = itemService;
+        this.dispatcher = dispatcher;
+        this.settings = settings;
     }
 
     public boolean hasKey(Player player, CrateKey key, int amount) {
@@ -108,65 +133,193 @@ public class KeyBalanceService {
             });
     }
 
+    /**
+     * Hands over as many of the player's unclaimed keys as fit. The rest stays unclaimed.
+     */
     public ActionResult redeemKey(Player player, CrateKey key) {
-        UUID playerId = player.getUniqueId();
-        Identifier keyId = key.getId();
-
-        StoredKey storedKey = this.storageService.getCached(playerId, keyId).orElse(null);
+        StoredKey storedKey = this.storageService.getCached(player.getUniqueId(), key.getId()).orElse(null);
         if (storedKey == null || storedKey.getUnclaimedAmount() <= 0) {
             return ActionResult.fail(KeyLang.KEY_REDEEM_NO_UNCLAIMED);
         }
 
-        int unclaimed = storedKey.getUnclaimedAmount();
-        ActionResult result = this.addKey(player, key, unclaimed);
-        if (!result.success()) {
-            return result;
+        int redeemed = this.deliverUnclaimed(player, key, storedKey, false);
+        if (redeemed <= 0) {
+            return ActionResult.fail(KeyLang.ERROR_INVENTORY_SPACE);
         }
-        storedKey.setUnclaimedAmount(0);
-        this.storageService.markDirty(storedKey);
 
         return ActionResult.ok(KeyLang.KEY_REDEEM_FEEDBACK, ctx -> ctx
-            .with(CommonPlaceholders.GENERIC_AMOUNT, () -> NumberUtil.format(unclaimed))
+            .with(CommonPlaceholders.GENERIC_AMOUNT, () -> NumberUtil.format(redeemed))
         );
     }
 
-    public ActionResult addKey(Player player, CrateKey key, int amount) {
-        boolean virtual = key.getBase().isVirtual();
-        int absAmount = Math.abs(amount);
+    /**
+     * Hands over as many of the player's unclaimed keys as fit, telling the player.
+     *
+     * @return how many still wait for room
+     */
+    public int deliverUnclaimed(Player player, CrateKey key) {
+        StoredKey storedKey = this.storageService.getCached(player.getUniqueId(), key.getId()).orElse(null);
+        if (storedKey == null || storedKey.getUnclaimedAmount() <= 0) return 0;
 
-        if (virtual) {
-            Identifier keyId = key.getId();
+        // The account may have been loaded while the player was joining, with a time to live.
+        this.storageService.updateCacheStrategy(storedKey, CacheStrategy.PERMANENT);
 
-            StoredKey storedKey = this.storageService.getCachedOrCreate(
-                player.getUniqueId(), keyId, CacheStrategy.PERMANENT
-            );
-            storedKey.setVirtualBalance(storedKey.getVirtualBalance() + absAmount);
-            this.storageService.markDirty(storedKey);
+        this.deliverUnclaimed(player, key, storedKey, true);
+        return storedKey.getUnclaimedAmount();
+    }
+
+    /**
+     * Takes the keys off the account, and hands them over only once the database has that: a crash in between
+     * can not double a key.
+     */
+    private int deliverUnclaimed(Player player, CrateKey key, StoredKey storedKey, boolean notify) {
+        ItemStack keyItem = this.itemService.createTaggedItem(key).orElse(null);
+        if (keyItem == null) return 0;
+
+        int taken = storedKey.takeUnclaimedAmount(this.countSpace(player, keyItem));
+        if (taken <= 0) return 0;
+
+        PendingKeys delivery = this.addPending(player.getUniqueId(), key, taken);
+        this.storageService.saveNow(storedKey).thenAccept(saved -> this.plugin.runTask(() -> {
+            if (!this.pending.remove(delivery)) return;
+
+            Player receiver = saved ? Players.getPlayer(delivery.playerId) : null;
+            int given = receiver == null ? 0 : this.putInInventory(receiver, key, taken);
+            if (given < taken) {
+                this.keepUnclaimed(delivery.playerId, key, taken - given);
+            }
+            if (receiver == null || given <= 0) return;
+
+            receiver.saveData(); // The account no longer has these keys, so the player's file must.
+            if (notify) {
+                this.notifyAmount(receiver, key, KeyLang.KEY_GIVE_DELIVERED, given);
+            }
+        }));
+
+        return taken;
+    }
+
+    /**
+     * Stops what is on its way and puts it on the accounts. For the shutdown, when no task runs any more.
+     */
+    public void returnPending() {
+        this.pending.forEach(keys -> {
+            if (this.pending.remove(keys)) {
+                this.keepUnclaimed(keys.playerId, keys.key, keys.amount);
+            }
+        });
+
+        CompletableFuture.allOf(this.keeping.toArray(CompletableFuture[]::new))
+            .completeOnTimeout(null, SHUTDOWN_KEEP_SECONDS, TimeUnit.SECONDS)
+            .exceptionally(throwable -> null)
+            .join();
+    }
+
+    private PendingKeys addPending(UUID playerId, CrateKey key, int amount) {
+        PendingKeys keys = new PendingKeys(playerId, key, amount);
+        this.pending.add(keys);
+        return keys;
+    }
+
+    private CompletableFuture<Void> keepUnclaimed(UUID playerId, CrateKey key, int amount) {
+        CacheStrategy strategy = Players.getPlayer(playerId) == null ? CacheStrategy.TEMPORARY : CacheStrategy.PERMANENT;
+
+        CompletableFuture<Void> kept = this.storageService.loadOrCreateAndCacheAsync(playerId, key.getId(), strategy)
+            .thenCompose(storedKey -> {
+                storedKey.addUnclaimedAmount(amount);
+                return this.storageService.saveNow(storedKey);
+            })
+            .thenAccept(saved -> {})
+            .whenComplete((nothing, throwable) -> {
+                if (throwable != null) {
+                    LOGGER.error("Could not keep {} of key '{}' for player {}", amount, key.getId(), playerId, throwable);
+                }
+            });
+
+        this.keeping.add(kept);
+        kept.whenComplete((nothing, throwable) -> this.keeping.remove(kept));
+        return kept;
+    }
+
+    /** How many of the item the player can be given now: none while dead or while a plugin holds their inventory. */
+    private int countSpace(Player player, ItemStack keyItem) {
+        return this.isBusy(player) ? 0 : InventoryUtils.countInventorySpace(player, keyItem);
+    }
+
+    public boolean isBusy(Player player) {
+        // What a dead player is given does not survive the respawn.
+        if (player.isDead()) return true;
+
+        for (String metadata : this.settings.get().unclaimedDeliveryHoldMetadata()) {
+            if (player.hasMetadata(metadata)) return true;
         }
-        else {
-            ItemStack keyItem = this.itemService.createTaggedItem(key).orElse(null);
-            if (keyItem == null) {
-                return ActionResult.fail(KeyLang.ERROR_ITEM_CREATION_FAILED);
-            }
+        return false;
+    }
 
-            int space = InventoryUtils.countInventorySpace(player, keyItem);
-            if (space < absAmount) {
-                return ActionResult.fail(KeyLang.ERROR_INVENTORY_SPACE);
-            }
+    private int putInInventory(Player player, CrateKey key, int amount) {
+        ItemStack keyItem = this.itemService.createTaggedItem(key).orElse(null);
+        if (keyItem == null) {
+            LOGGER.warn("Could not create the item of key '{}': x{} for {} stays unclaimed", key.getId(), amount, player.getName());
+            return 0;
+        }
 
-            keyItem.setAmount(absAmount);
+        int given = Math.min(amount, this.countSpace(player, keyItem));
+        if (given > 0) {
+            keyItem.setAmount(given);
             Players.addItem(player, keyItem);
         }
+        return given;
+    }
 
-        return ActionResult.ok(KeyLang.KEY_GIVE_FEEDBACK, ctx -> ctx
-            .with(CommonPlaceholders.GENERIC_AMOUNT, () -> NumberUtil.format(absAmount))
+    private void notifyAmount(Player player, CrateKey key, MessageLocale locale, int amount) {
+        this.dispatcher.sendBase(player, key, locale, ctx -> ctx
+            .with(CommonPlaceholders.GENERIC_AMOUNT, () -> NumberUtil.format(amount))
         );
+    }
+
+    public void notifyWaiting(Player player, CrateKey key, int amount) {
+        this.notifyAmount(player, key,
+            this.isBusy(player) ? KeyLang.KEY_GIVE_WAITING_BUSY : KeyLang.KEY_GIVE_WAITING_SPACE, amount);
+    }
+
+    /**
+     * Gives keys to an online player. Physical keys that do not fit wait on the account as unclaimed, and the
+     * player is told; the result then has the reason {@link KeyBalanceReason#WAITING}.
+     */
+    public ActionResult addKey(Player player, CrateKey key, int amount) {
+        int absAmount = Math.abs(amount);
+        PlaceholderApplier placeholders = ctx -> ctx
+            .with(CommonPlaceholders.GENERIC_AMOUNT, () -> NumberUtil.format(absAmount));
+
+        if (key.getBase().isVirtual()) {
+            StoredKey storedKey = this.storageService.getCachedOrCreate(
+                player.getUniqueId(), key.getId(), CacheStrategy.PERMANENT
+            );
+            storedKey.addVirtualBalance(absAmount);
+            this.storageService.markDirty(storedKey);
+            return ActionResult.ok(KeyLang.KEY_GIVE_FEEDBACK, placeholders);
+        }
+
+        int given = this.putInInventory(player, key, absAmount);
+        int waiting = absAmount - given;
+        if (waiting <= 0) {
+            return ActionResult.ok(KeyLang.KEY_GIVE_FEEDBACK, placeholders);
+        }
+
+        this.keepUnclaimed(player.getUniqueId(), key, waiting);
+        if (given > 0) {
+            this.notifyAmount(player, key, KeyLang.KEY_GIVE_NOTIFY, given);
+        }
+        this.notifyWaiting(player, key, waiting);
+
+        return ActionResult.ok(KeyBalanceReason.WAITING, KeyLang.KEY_GIVE_FEEDBACK, placeholders);
     }
 
     /**
      * Gives a key to a player asynchronously.
      * If the key is virtual, it will update the player's virtual balance in the database.
-     * If the key is physical and the player is online, it will add the key item to their inventory.
+     * If the key is physical and the player is online, it will add the key item to their inventory, and what does
+     * not fit to their unclaimed keys.
      * If the player is offline, it will add the unclaimed amount to their account for later retrieval.
      * 
      * @param playerId the UUID of the player to give the key to
@@ -186,23 +339,23 @@ public class KeyBalanceService {
         if (virtual) {
             return this.storageService.updateDataAndCreateIfAbsentAsync(playerId, keyId, CacheStrategy.TEMPORARY,
                 storedKey -> {
-                    storedKey.setVirtualBalance(storedKey.getVirtualBalance() + absAmount);
+                    storedKey.addVirtualBalance(absAmount);
                     return success;
                 });
         }
         else {
+            PendingKeys give = this.addPending(playerId, key, absAmount);
+
             // Player inventory access and item delivery must run on the server thread.
             return CompletableFuture.supplyAsync(() -> {
+                if (!this.pending.remove(give)) return CompletableFuture.completedFuture(success);
+
                 Player player = Players.getPlayer(playerId);
                 if (player != null) {
                     return CompletableFuture.completedFuture(this.addKey(player, key, absAmount));
                 }
 
-                return this.storageService.updateDataAndCreateIfAbsentAsync(playerId, keyId, CacheStrategy.TEMPORARY,
-                    storedKey -> {
-                        storedKey.setUnclaimedAmount(storedKey.getUnclaimedAmount() + absAmount);
-                        return success;
-                    });
+                return this.keepUnclaimed(playerId, key, absAmount).thenApply(nothing -> success);
             }, this.plugin::runTask).thenCompose(result -> result);
         }
     }

@@ -8,6 +8,7 @@ import org.jspecify.annotations.NullMarked;
 
 import su.nightexpress.engine.bootstrap.context.NamedBootstrapContext;
 import su.nightexpress.engine.id.Identifier;
+import su.nightexpress.engine1.settings.ReadOnlySettings;
 import su.nightexpress.excellentcrates.api.CratesPlugin;
 import su.nightexpress.excellentcrates.api.key.balance.KeyBalanceAPI;
 import su.nightexpress.excellentcrates.api.key.command.KeyCommand;
@@ -20,7 +21,9 @@ import su.nightexpress.excellentcrates.keys.balance.command.KeyGiveCommand;
 import su.nightexpress.excellentcrates.keys.balance.command.KeyRedeemCommand;
 import su.nightexpress.excellentcrates.keys.balance.command.KeyRemoveCommand;
 import su.nightexpress.excellentcrates.keys.balance.controller.KeyAutoRedeemController;
+import su.nightexpress.excellentcrates.keys.balance.controller.KeyDeliveryController;
 import su.nightexpress.excellentcrates.keys.balance.placeholder.KeyBalancePlaceholder;
+import su.nightexpress.excellentcrates.keys.config.settings.KeyCoreSettings;
 import su.nightexpress.excellentcrates.keys.item.KeyItemService;
 import su.nightexpress.excellentcrates.keys.storage.db.KeyStorageCachedDataService;
 import su.nightexpress.nightcore.userdata.UserDataManager;
@@ -42,11 +45,12 @@ public class KeyBalanceBootstrapContext extends NamedBootstrapContext {
                                       UserDataManager userDataService,
                                       KeyRegistry keyRegistry,
                                       KeyStorageCachedDataService storageService,
-                                      KeyItemService itemService) {
+                                      KeyItemService itemService,
+                                      ReadOnlySettings<KeyCoreSettings> settings) {
         super(ID, NAME);
         this.commands = new ArrayList<>();
 
-        this.balanceService = new KeyBalanceService(plugin, storageService, itemService);
+        this.balanceService = new KeyBalanceService(plugin, storageService, itemService, dispatcher, settings);
 
         this.placeholder = new KeyBalancePlaceholder(this.balanceService);
 
@@ -58,7 +62,8 @@ public class KeyBalanceBootstrapContext extends NamedBootstrapContext {
 
         this.api = new DefaultKeyBalanceAPI(this.balanceService);
 
-        this.addComponent(new KeyAutoRedeemController(plugin, keyRegistry, balanceService, dispatcher));
+        this.addComponent(new KeyAutoRedeemController(plugin, keyRegistry, balanceService, dispatcher, settings));
+        this.addComponent(new KeyDeliveryController(plugin, keyRegistry, balanceService, settings));
     }
 
     public KeyBalancePlaceholder getPlaceholder() {

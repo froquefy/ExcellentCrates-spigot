@@ -5,7 +5,7 @@ plugins {
 
 allprojects {
     group = "su.nightexpress.excellentcrates"
-    version = "7.4.0"
+    version = "7.4.0-froq.1"
 
     repositories {
         mavenLocal()
@@ -34,7 +34,7 @@ subprojects {
     }
 
     dependencies {
-        compileOnly("su.nightexpress.nightcore:main:2.17.1")
+        compileOnly("su.nightexpress.nightcore:main:2.17.2")
         compileOnly("io.papermc.paper:paper-api:26.3.build.+")
     }
 

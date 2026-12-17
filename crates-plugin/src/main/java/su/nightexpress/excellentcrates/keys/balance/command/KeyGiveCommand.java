@@ -12,6 +12,7 @@ import su.nightexpress.excellentcrates.api.key.CrateKey;
 import su.nightexpress.excellentcrates.api.key.command.KeyCommand;
 import su.nightexpress.excellentcrates.api.key.dispatcher.KeyMessageDispatcher;
 import su.nightexpress.excellentcrates.core.lang.Lang;
+import su.nightexpress.excellentcrates.keys.balance.KeyBalanceReason;
 import su.nightexpress.excellentcrates.keys.balance.KeyBalanceService;
 import su.nightexpress.excellentcrates.keys.lang.KeyLang;
 import su.nightexpress.excellentcrates.keys.permission.KeyPerms;
@@ -84,7 +85,8 @@ public class KeyGiveCommand implements KeyCommand {
                         .with(CommonPlaceholders.PLAYER_NAME, userData::getName)
                     );
 
-                    if (result.success()) {
+                    // The player has been told already when some of the keys wait for room.
+                    if (result.success() && !result.is(KeyBalanceReason.WAITING)) {
                         Players.findById(userData.getId()).ifPresent(target -> {
                             this.dispatcher.sendBase(target, key, KeyLang.KEY_GIVE_NOTIFY, actionContext);
                         });
