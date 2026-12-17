@@ -36,14 +36,21 @@ public abstract class DataCacheService<P, K, V extends OwnableData<P, K>> {
         }
     }
 
+    /**
+     * Caches what was read from the database or newly created, keeping an entry that is already cached.
+     *
+     * @return the entry to work on
+     */
+    private V cacheIfAbsent(V data, CacheStrategy strategy) {
+        return strategy == CacheStrategy.NONE ? data : this.cache.putIfAbsent(data,
+            strategy == CacheStrategy.PERMANENT);
+    }
+
     public abstract V createDefaultData(@NonNull P parentId, @NonNull K key);
 
     public CompletableFuture<List<V>> loadAndCacheAsync(P parentId, CacheStrategy strategy) {
-        return this.repository.loadAllByParent(parentId).whenComplete((list, throwable) -> {
-            if (throwable == null && list != null) {
-                list.forEach(data -> this.applyCacheStrategy(data, strategy));
-            }
-        });
+        return this.repository.loadAllByParent(parentId)
+            .thenApply(list -> list.stream().map(data -> this.cacheIfAbsent(data, strategy)).toList());
     }
 
     /**
@@ -60,11 +67,8 @@ public abstract class DataCacheService<P, K, V extends OwnableData<P, K>> {
             return CompletableFuture.completedFuture(this.cache.get(parentId, key));
         }
 
-        return this.repository.loadById(parentId, key).whenComplete((optionalData, throwable) -> {
-            if (throwable == null && optionalData != null) {
-                optionalData.ifPresent(data -> this.applyCacheStrategy(data, strategy));
-            }
-        });
+        return this.repository.loadById(parentId, key)
+            .thenApply(optionalData -> optionalData.map(data -> this.cacheIfAbsent(data, strategy)));
     }
 
     /**
@@ -83,8 +87,7 @@ public abstract class DataCacheService<P, K, V extends OwnableData<P, K>> {
                 return optionalData.get();
             }
 
-            V newData = this.createDefaultData(parentId, key);//defaultFactory.apply(parentId, key);
-            this.applyCacheStrategy(newData, strategy);
+            V newData = this.cacheIfAbsent(this.createDefaultData(parentId, key), strategy);
 
             if (strategy != CacheStrategy.NONE) {
                 this.markDirty(newData);
@@ -150,8 +153,7 @@ public abstract class DataCacheService<P, K, V extends OwnableData<P, K>> {
 
     public V getCachedOrCreate(P parentId, K key, /* BiFunction<P, K, V> defaultFactory, */ CacheStrategy strategy) {
         return this.getCached(parentId, key).orElseGet(() -> {
-            V newData = this.createDefaultData(parentId, key);
-            this.applyCacheStrategy(newData, strategy);
+            V newData = this.cacheIfAbsent(this.createDefaultData(parentId, key), strategy);
 
             if (strategy != CacheStrategy.NONE) {
                 this.markDirty(newData);

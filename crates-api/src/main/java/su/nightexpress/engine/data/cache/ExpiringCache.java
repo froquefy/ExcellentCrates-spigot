@@ -35,6 +35,27 @@ public class ExpiringCache<P, K, V extends OwnableData<P, K>> {
         this.put(value, new CacheEntry<V>(value, expiresAt));
     }
 
+    /**
+     * Caches a value read from the database, unless a live entry is already there: a cached entry is never
+     * older than its row (every change goes through the cache first), so a row read while a change waits to
+     * be saved must not replace it. An entry that stays gets its time to live renewed; a permanent one
+     * stays permanent.
+     *
+     * @return the value that is cached now, the one every caller has to work on
+     */
+    public V putIfAbsent(V value, boolean permanent) {
+        long expiresAt = permanent ? -1L : System.currentTimeMillis() + this.timeToLive.toMillis();
+
+        return this.cacheMap.computeIfAbsent(value.getParentId(), p -> new ConcurrentHashMap<>())
+            .compute(value.getKey(), (key, existing) -> {
+                if (existing == null || existing.isExpired()) {
+                    return new CacheEntry<>(value, expiresAt);
+                }
+                return new CacheEntry<>(existing.payload(), existing.expiresAtEpoch() == -1L ? -1L : expiresAt);
+            })
+            .payload();
+    }
+
     private void put(V value, CacheEntry<V> entry) {
         this.cacheMap.computeIfAbsent(value.getParentId(), p -> new ConcurrentHashMap<>()).put(value.getKey(), entry);
     }

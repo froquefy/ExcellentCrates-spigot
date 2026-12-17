@@ -79,7 +79,8 @@ public final class KeysModuleBootstrap extends CrateModuleBootstrap {
         );
 
         KeyBalanceBootstrapContext balanceContext = new KeyBalanceBootstrapContext(
-            plugin, dispatcher, userDataService, keys, storageContext.storageService, itemContext.itemService
+            plugin, dispatcher, userDataService, keys, storageContext.storageService, itemContext.itemService,
+            configContext.settings
         );
 
         this.registerComponent(configContext);

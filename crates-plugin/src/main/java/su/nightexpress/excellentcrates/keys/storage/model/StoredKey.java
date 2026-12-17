@@ -51,19 +51,43 @@ public class StoredKey implements OwnableData<UUID, Identifier> {
         return ownerId;
     }
 
-    public int getVirtualBalance() {
+    public boolean sameAmounts(StoredKey other) {
+        return this.getVirtualBalance() == other.getVirtualBalance() &&
+            this.getUnclaimedAmount() == other.getUnclaimedAmount();
+    }
+
+    public synchronized int getVirtualBalance() {
         return virtualBalance;
     }
 
-    public void setVirtualBalance(int virtualBalance) {
+    public synchronized void setVirtualBalance(int virtualBalance) {
         this.virtualBalance = virtualBalance;
     }
 
-    public int getUnclaimedAmount() {
+    public synchronized void addVirtualBalance(int amount) {
+        this.virtualBalance += amount;
+    }
+
+    public synchronized int getUnclaimedAmount() {
         return unclaimedAmount;
     }
 
-    public void setUnclaimedAmount(int unclaimedAmount) {
+    public synchronized void setUnclaimedAmount(int unclaimedAmount) {
         this.unclaimedAmount = unclaimedAmount;
+    }
+
+    public synchronized void addUnclaimedAmount(int amount) {
+        this.unclaimedAmount += amount;
+    }
+
+    /**
+     * Takes up to the given amount off the unclaimed keys.
+     *
+     * @return how many were taken
+     */
+    public synchronized int takeUnclaimedAmount(int max) {
+        int taken = Math.clamp(max, 0, Math.max(0, this.unclaimedAmount));
+        this.unclaimedAmount -= taken;
+        return taken;
     }
 }

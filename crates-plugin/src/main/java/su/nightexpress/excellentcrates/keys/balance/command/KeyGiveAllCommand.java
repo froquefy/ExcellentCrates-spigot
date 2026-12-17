@@ -11,6 +11,7 @@ import su.nightexpress.excellentcrates.api.key.CrateKey;
 import su.nightexpress.excellentcrates.api.key.command.KeyCommand;
 import su.nightexpress.excellentcrates.api.key.dispatcher.KeyMessageDispatcher;
 import su.nightexpress.excellentcrates.core.SharedPlaceholders;
+import su.nightexpress.excellentcrates.keys.balance.KeyBalanceReason;
 import su.nightexpress.excellentcrates.keys.balance.KeyBalanceService;
 import su.nightexpress.excellentcrates.keys.lang.KeyLang;
 import su.nightexpress.excellentcrates.keys.permission.KeyPerms;
@@ -80,7 +81,8 @@ public class KeyGiveAllCommand implements KeyCommand {
             }
 
             // If adding the key to the player succeeded, handle the feedback unless the silent flag is set.
-            if (!context.hasFlag(FLAG_SILENT)) {
+            // The player has been told already when some of the keys wait for room.
+            if (!context.hasFlag(FLAG_SILENT) && !result.is(KeyBalanceReason.WAITING)) {
                 result.handleFeedback((locale, actionContext) -> {
                     this.dispatcher.sendBase(player, key, KeyLang.KEY_GIVE_NOTIFY, ctx -> ctx
                         .apply(actionContext)

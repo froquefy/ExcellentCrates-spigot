@@ -116,6 +116,25 @@ public final class KeyLang implements LangContainer {
             TagWrappers.WHITE.wrap(SharedPlaceholders.KEY_NAME) + "."
         );
 
+    public static final MessageLocale KEY_GIVE_WAITING_SPACE = LangEntry
+        .builder("keys.key.give.waiting_space")
+        .chatMessage("<#FF4848>Masz pełny ekwipunek.</#FF4848> <#00FFBA>x" + CommonPlaceholders.GENERIC_AMOUNT +
+            "</#00FFBA> " + SharedPlaceholders.KEY_NAME +
+            "<#BFC3CA> czeka i trafi do ciebie, gdy zwolnisz miejsce.</#BFC3CA>"
+        );
+
+    public static final MessageLocale KEY_GIVE_WAITING_BUSY = LangEntry
+        .builder("keys.key.give.waiting_busy")
+        .chatMessage("<#00FFBA>x" + CommonPlaceholders.GENERIC_AMOUNT + "</#00FFBA> " + SharedPlaceholders.KEY_NAME +
+            "<#BFC3CA> czeka i trafi do ciebie zaraz po pojedynku, parkourze lub odrodzeniu.</#BFC3CA>"
+        );
+
+    public static final MessageLocale KEY_GIVE_DELIVERED = LangEntry
+        .builder("keys.key.give.delivered")
+        .chatMessage("<#BFC3CA>Otrzymujesz <#00FFBA>x" + CommonPlaceholders.GENERIC_AMOUNT + "</#00FFBA> </#BFC3CA>" +
+            SharedPlaceholders.KEY_NAME + "<#BFC3CA>, który na ciebie czekał.</#BFC3CA>"
+        );
+
     public static final MessageLocale KEY_REMOVE_FEEDBACK = LangEntry
         .builder("keys.key.remove.feedback")
         .chatMessage("You removed " + TagWrappers.WHITE.wrap("x" + CommonPlaceholders.GENERIC_AMOUNT) + " " +

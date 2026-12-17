@@ -1,5 +1,7 @@
 package su.nightexpress.excellentcrates.keys.storage.controller;
 
+import java.util.concurrent.TimeUnit;
+
 import org.jspecify.annotations.NullMarked;
 
 import su.nightexpress.engine.component.BaseController;
@@ -10,6 +12,8 @@ import su.nightexpress.excellentcrates.keys.storage.db.KeyStorageCachedDataServi
 
 @NullMarked
 public class KeyStorageDataSaveController extends BaseController {
+
+    private static final int SHUTDOWN_SAVE_SECONDS = 10;
 
     private final KeyStorageCachedDataService       cacheService;
     private final ReadOnlySettings<KeyCoreSettings> settings;
@@ -30,7 +34,7 @@ public class KeyStorageDataSaveController extends BaseController {
 
     @Override
     protected void onControllerShutdown() {
-
+        this.cacheService.saveDirtyData().completeOnTimeout(null, SHUTDOWN_SAVE_SECONDS, TimeUnit.SECONDS).join();
     }
 
     @Override

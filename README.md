@@ -4,6 +4,65 @@
 
 **ExcellentCrates** it is a modern, feature-rich, modular crate & lootbox plugin with an intuitive in-game GUI editor and smooth animations. Easily set up custom rewards, batch openings, portable crates, and fine-tuned limits without touching config files.
 
+# This fork
+
+froquefy's fork of [ExcellentCrates](https://github.com/nulli0n/ExcellentCrates-spigot), branch `froq`: upstream
+7.2.0 (commit `bc62591` of `rewrite`; its build is byte for byte the released jar) with one fix on top, built as
+`ExcellentCrates-7.2.0-froq.<n>.jar` by `froq/build.sh` (Java 25, fetched by Gradle). GPL-3.0, as upstream.
+It replaces the released jar as it is: same plugin name, data, commands, permissions and API.
+
+**The bugs (found 2026-12-16 and 17), all of physical keys:**
+
+| In 7.2.0 | What happened |
+| --- | --- |
+| `cratekey give`, `giveall`, a refunded key, to an online player without room for the whole amount | nothing given, nothing kept: the keys were gone |
+| given to a dead player | in the dead player's inventory, gone at the respawn |
+| given to an offline player | kept as unclaimed, but handed over only with `excellentcrates.keys.command.redeem` or `excellentcrates.keys.auto.redeem`, and only when all of them fit |
+| an offline give, then a join before the next save (`data_save_interval`) | the row read at the login replaced the change: the key was gone |
+| unclaimed keys redeemed, then a relog before the next save | the same: the keys came a second time |
+| several offline gives in one tick, to a player whose account was not loaded | each worked on a copy of its own, and only one counted |
+| a stop of the server before the next save | unsaved accounts were not saved |
+
+**What it does instead:**
+
+- What fits comes at once; **the rest waits as unclaimed** and is written to the database at once. The player is told.
+- Unclaimed keys are **handed to every online player by themselves**, with no command and no permission, as many as
+  fit, within `unclaimed_delivery_interval` seconds of there being room. After a join they wait 3 s first. A player
+  whose keys still have no room then is told once.
+- **A dead player, and one whose inventory another plugin holds, gets nothing until it is over.** The second is any
+  player with one of the metadata keys of `unclaimed_delivery_hold_metadata`: FroqCore's `froq-held` covers duels,
+  parkour runs and spectating, so a key never lands in a duel kit or among the parkour tools.
+- Never twice: the keys are taken off the account first, the row is read back (the database layer prints a failed
+  write and does not report it), only then are they put in the inventory, and the player's file is saved in the same
+  tick. A row that was not written is tried again every save interval, and nothing is handed over meanwhile.
+- A cached account is never replaced by a row read from the database. The caches of the crate cooldowns, the reward
+  cooldowns and the reward limits work on the same class, so a quick relog no longer takes those back either.
+- `cratekey redeem` hands over what fits instead of all or nothing. Virtual keys, `get`, `drop` and `remove` are as
+  before.
+
+**What can still be lost:** a waiting key, when the server process dies in the few ticks between the database's answer
+and the save of the player's file (never doubled); and a key that went straight into the inventory, with everything
+else picked up since the player's last save, as any item.
+
+**Settings**, in `config/keys.core.yml`, added by itself to an existing file:
+
+| Key | Default | |
+| --- | --- | --- |
+| `unclaimed_delivery_interval` | `2` | seconds between two rounds; `0`: no rounds, unclaimed keys come as in 7.2.0 |
+| `unclaimed_delivery_hold_metadata` | `froq-held` | metadata keys of a held player, separated by commas |
+
+**Messages**, in `lang/lang_<code>.yml`, added by themselves, in Polish: `keys.key.give.waiting_space` (no room),
+`keys.key.give.waiting_busy` (dead or held), `keys.key.give.delivered`; each with `%amount%` and `%key_name%`.
+
+**Tests:** `./gradlew :crates-plugin:test`, and against a running server mc_dev's
+`tools/mcbot/scenarios/excellentcrates-keys-*.js`.
+
+**A new upstream version:** merge or rebase `froq` onto its commit. The fix is in `keys/balance/`, `keys/storage/`,
+`keys/config/settings/KeyCoreSettings.java`, `keys/lang/KeyLang.java` and `engine/data/`. The fork goes away once
+upstream keeps what does not fit and saves before it loads.
+
+---
+
 # 🔵 Features
 
 - **In-Game GUI Editor** - Build your crates, keys, and rewards right in-game with easy menus, single-click buttons, and clean text popups.
