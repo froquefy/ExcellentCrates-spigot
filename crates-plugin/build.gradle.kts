@@ -19,7 +19,7 @@ dependencies {
     testImplementation("su.nightexpress.nightcore:main:2.17.2")
     testImplementation("io.papermc.paper:paper-api:26.3.build.+")
     testImplementation("org.junit.jupiter:junit-jupiter:5.10.2")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.10.2")
 }
 
 tasks.test {

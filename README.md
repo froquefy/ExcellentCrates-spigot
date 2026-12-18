@@ -7,13 +7,17 @@
 # This fork
 
 froquefy's fork of [ExcellentCrates](https://github.com/nulli0n/ExcellentCrates-spigot), branch `froq`: upstream
-7.2.0 (commit `bc62591` of `rewrite`; its build is byte for byte the released jar) with one fix on top, built as
-`ExcellentCrates-7.2.0-froq.<n>.jar` by `froq/build.sh` (Java 25, fetched by Gradle). GPL-3.0, as upstream.
+7.4.0 (commit `ea31b93` of `rewrite`) with one fix on top, built as `ExcellentCrates-7.4.0-froq.<n>.jar` by
+`froq/build.sh` (Java 25, fetched by Gradle), on nightcore 2.17.2. GPL-3.0, as upstream.
 It replaces the released jar as it is: same plugin name, data, commands, permissions and API.
+
+Besides the fix below, it builds against nightcore 2.17.2 (upstream names 2.17.1, which the nightcore repository does
+not have), and `keys/storage/controller/KeyStorageDataSaveController.java` keeps its save task among the controller's
+tasks: in upstream 7.4.0 every `/crates reload` started one more save timer beside the old one.
 
 **The bugs (found 2026-12-16 and 17), all of physical keys:**
 
-| In 7.2.0 | What happened |
+| In upstream 7.2.0 to 7.4.0 | What happened |
 | --- | --- |
 | `cratekey give`, `giveall`, a refunded key, to an online player without room for the whole amount | nothing given, nothing kept: the keys were gone |
 | given to a dead player | in the dead player's inventory, gone at the respawn |
@@ -53,7 +57,7 @@ redeem command again.
 
 | Key | Default | |
 | --- | --- | --- |
-| `unclaimed_delivery_interval` | `2` | seconds between two rounds; `0`: no rounds, unclaimed keys come as in 7.2.0 |
+| `unclaimed_delivery_interval` | `2` | seconds between two rounds; `0`: no rounds, unclaimed keys come as in upstream |
 | `unclaimed_delivery_hold_metadata` | `froq-held` | metadata keys of a held player, separated by commas |
 
 **Messages**, in `lang/lang_<code>.yml`, added by themselves, in Polish: `keys.key.give.waiting_space` (no room),
@@ -63,7 +67,9 @@ redeem command again.
 `tools/mcbot/scenarios/excellentcrates-keys-*.js`.
 
 **A new upstream version:** merge or rebase `froq` onto its commit. The fix is in `keys/balance/`, `keys/storage/`,
-`keys/config/settings/KeyCoreSettings.java`, `keys/lang/KeyLang.java` and `engine/data/`. The fork goes away once
+`keys/config/settings/KeyCoreSettings.java`, `keys/lang/KeyLang.java` and `engine1/data/` (`engine/data/` before
+7.3.0). From 7.3.0 a controller either listens (`BaseEventController`) or runs tasks (`BaseTaskController`);
+`KeyDeliveryController` listens and keeps its one `NightTask` itself. The fork goes away once
 upstream keeps what does not fit and saves before it loads.
 
 ---

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Builds this fork's jar: upstream ExcellentCrates 7.2.0 (commit bc62591 of the `rewrite` branch, whose
-# build is byte for byte the released ExcellentCrates-7.2.0.jar) with the froq commits on top. The version,
-# 7.2.0-froq.<n>, is in build.gradle.kts: bump <n> on every change to the fork's own commits.
+# Builds this fork's jar: upstream ExcellentCrates 7.4.0 (commit ea31b93 of the `rewrite` branch) with the
+# froq commits on top. The version, 7.4.0-froq.<n>, is in build.gradle.kts: bump <n> on every change to the
+# fork's own commits.
 #
 # Run from anywhere, in a shell on macOS/Linux or Git Bash on Windows; Gradle fetches the Java 25 toolchain.
 # Output: crates-plugin/build/libs/ExcellentCrates-<version>.jar

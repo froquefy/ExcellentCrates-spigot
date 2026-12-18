@@ -44,6 +44,7 @@ public class KeyStorageDataSaveController extends BaseTaskController {
 
     private void runSaveTask() {
         long period = this.settings.get().storage().dataSaveInterval() * 20L;
-        this.scheduler.runTaskTimerAsync(this.cacheService::saveDirtyData, 0L, period);
+        // Kept with the controller's tasks, so a reload stops it instead of starting a second one beside it.
+        this.addTask(scheduler -> scheduler.runTaskTimerAsync(this.cacheService::saveDirtyData, 0L, period));
     }
 }
