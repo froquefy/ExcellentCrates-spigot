@@ -13,7 +13,9 @@ It replaces the released jar as it is: same plugin name, data, commands, permiss
 
 Besides the fix below, it builds against nightcore 2.17.2 (upstream names 2.17.1, which the nightcore repository does
 not have), and `keys/storage/controller/KeyStorageDataSaveController.java` keeps its save task among the controller's
-tasks: in upstream 7.4.0 every `/crates reload` started one more save timer beside the old one.
+tasks: in upstream 7.4.0 every `/crates reload` started one more save timer beside the old one. And
+`excellentcrates.keys.command.giveall.included` stays op only, as in 7.2.0: upstream 7.3.0 gives it to everyone, so a
+`cratekey giveall` would reach every player online (`keys/permission/KeyPerms.java`).
 
 **The bugs (found 2026-12-16 and 17), all of physical keys:**
 
