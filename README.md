@@ -65,6 +65,12 @@ redeem command again.
 **Messages**, in `lang/lang_<code>.yml`, added by themselves, in Polish: `keys.key.give.waiting_space` (no room),
 `keys.key.give.waiting_busy` (dead or held), `keys.key.give.delivered`; each with `%amount%` and `%key_name%`.
 
+**Hiding other players' rewards (froq.3, operator 2026-12-22):** `/dropy`, for every player and with no permission, hides
+the reward broadcasts of other players and shows them again; one's own always come. The choice is kept in the player's
+data (`reward_broadcasts_hidden`). Its name (empty: no command) and its two texts are `hide_command` in
+`config/rewards.broadcast.yml`, added by themselves. Code: `reward/broadcast/message/HiddenBroadcasts.java` and
+`BroadcastHideCommand.java`.
+
 **Tests:** `./gradlew :crates-plugin:test`, and against a running server mc_dev's
 `tools/mcbot/scenarios/excellentcrates-keys-*.js`.
 

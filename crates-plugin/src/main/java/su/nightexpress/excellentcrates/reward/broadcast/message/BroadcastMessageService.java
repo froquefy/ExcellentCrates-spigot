@@ -28,9 +28,11 @@ public class BroadcastMessageService {
     private static final Logger LOGGER = LoggerFactory.getLogger(BroadcastMessageService.class);
 
     private final ReadOnlySettings<BroadcastSettings> settings;
+    private final HiddenBroadcasts                    hidden;
 
-    public BroadcastMessageService(ReadOnlySettings<BroadcastSettings> settings) {
+    public BroadcastMessageService(ReadOnlySettings<BroadcastSettings> settings, HiddenBroadcasts hidden) {
         this.settings = settings;
+        this.hidden = hidden;
     }
 
     private @Nullable Identifier getRarityId(Reward reward) {
@@ -62,6 +64,9 @@ public class BroadcastMessageService {
         NightSound sound = message.getSound();
 
         Players.getOnline().forEach(online -> {
+            // froq: the winner always sees their own.
+            if (!online.equals(player) && this.hidden.isHidden(online)) return;
+
             components.forEach(component -> Players.sendMessage(online, component));
             if (playSound) {
                 sound.play(online);

@@ -2,6 +2,7 @@ package su.nightexpress.excellentcrates.reward.broadcast.settings;
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.bukkit.Material;
@@ -23,12 +24,18 @@ import su.nightexpress.nightcore.util.text.night.wrapper.TagWrappers;
 
 @NullMarked
 public record BroadcastSettings(BroadcastMessage defaultMessage,
-                                Map<Identifier, BroadcastMessage> rarityMessages) {
+                                Map<Identifier, BroadcastMessage> rarityMessages,
+                                String hideCommand,
+                                List<String> hiddenText,
+                                List<String> shownText) {
 
     public static BroadcastSettings defaults() {
         return new BroadcastSettings(
             Schema.DEFAULT_MESSAGE.getDefaultValue(),
-            Schema.RARITY_MESSAGES.getDefaultValue()
+            Schema.RARITY_MESSAGES.getDefaultValue(),
+            Defaults.HIDE_COMMAND,
+            Defaults.HIDDEN_TEXT,
+            Defaults.SHOWN_TEXT
         );
     }
 
@@ -36,7 +43,29 @@ public record BroadcastSettings(BroadcastMessage defaultMessage,
         BroadcastMessage defaultMessage = config.getOrSet(Schema.DEFAULT_MESSAGE);
         Map<Identifier, BroadcastMessage> rarityMessages = config.getOrSet(Schema.RARITY_MESSAGES);
 
-        return new BroadcastSettings(defaultMessage, rarityMessages);
+        // froq: the players' own switch for these messages, see BroadcastHideCommand.
+        String hideCommand = text(config, "hide_command.name", Defaults.HIDE_COMMAND,
+            "The players' command that hides and shows the messages about other players' rewards, without the slash.",
+            "Empty: no command. A change needs a server restart.");
+        List<String> hiddenText = lines(config, "hide_command.hidden", Defaults.HIDDEN_TEXT);
+        List<String> shownText = lines(config, "hide_command.shown", Defaults.SHOWN_TEXT);
+
+        return new BroadcastSettings(defaultMessage, rarityMessages, hideCommand, hiddenText, shownText);
+    }
+
+    private static String text(FileConfig config, String path, String value, String... comments) {
+        if (!config.contains(path)) {
+            config.set(path, value);
+            config.setComments(path, comments);
+        }
+        return config.getString(path, value).trim();
+    }
+
+    private static List<String> lines(FileConfig config, String path, List<String> value) {
+        if (!config.contains(path)) {
+            config.set(path, value);
+        }
+        return List.copyOf(config.getStringList(path));
     }
 
     private static final class Schema {
@@ -64,6 +93,14 @@ public record BroadcastSettings(BroadcastMessage defaultMessage,
     }
 
     private static final class Defaults {
+
+        static final String PREFIX = "<gradient:#FF0000:#FD7200><b>Redstone-MC</b></gradient><dark_gray> » </dark_gray>";
+
+        static final String       HIDE_COMMAND = "dropy";
+        static final List<String> HIDDEN_TEXT  = List.of(PREFIX +
+            "<#BFC3CA>Nie widzisz już, co inni trafiają ze skrzynek. Włącz ponownie: </#BFC3CA><#FFD72F>/dropy</#FFD72F>");
+        static final List<String> SHOWN_TEXT   = List.of(PREFIX +
+            "<#BFC3CA>Znów widzisz, co inni trafiają ze skrzynek.</#BFC3CA>");
 
         static final BroadcastMessage DEFAULT_MESSAGE = new BroadcastMessage(
             Lists.newList(

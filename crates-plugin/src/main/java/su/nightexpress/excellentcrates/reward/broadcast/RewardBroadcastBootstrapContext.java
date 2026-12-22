@@ -23,7 +23,9 @@ import su.nightexpress.excellentcrates.reward.broadcast.editor.ui.controller.Rew
 import su.nightexpress.excellentcrates.reward.broadcast.grant.RewardBroadcastGrantProcessor;
 import su.nightexpress.excellentcrates.reward.broadcast.lang.RewardBroadcastLang;
 import su.nightexpress.excellentcrates.reward.broadcast.message.BroadcastMessage;
+import su.nightexpress.excellentcrates.reward.broadcast.message.BroadcastHideCommand;
 import su.nightexpress.excellentcrates.reward.broadcast.message.BroadcastMessageService;
+import su.nightexpress.excellentcrates.reward.broadcast.message.HiddenBroadcasts;
 import su.nightexpress.excellentcrates.reward.broadcast.message.codec.BroadcastMessageCodec;
 import su.nightexpress.excellentcrates.reward.broadcast.settings.BroadcastSettings;
 import su.nightexpress.nightcore.configuration.codec.ConfigCodecs;
@@ -60,13 +62,15 @@ public class RewardBroadcastBootstrapContext extends NamedBootstrapContext {
             rewardRegistry, editorService, uiService, dispatcher
         );
 
-        BroadcastMessageService messageService = new BroadcastMessageService(settings);
+        HiddenBroadcasts hidden = new HiddenBroadcasts(plugin);
+        BroadcastMessageService messageService = new BroadcastMessageService(settings, hidden);
 
         this.dataExtension = new RewardBroadcastDataExtension();
         this.editorExtension = new RewardBroadcastEditorExtension(uiController);
         this.grantProcessor = new RewardBroadcastGrantProcessor(messageService);
 
         this.addComponent(new SettingsController<>(settingsPath, BroadcastSettings::loadFrom, settings));
+        this.addComponent(new BroadcastHideCommand(plugin, settings, hidden)); // after the settings, which name it
         this.addComponent(new RewardBroadcastEditorMenuRegistrar(plugin, coreUI, uiController));
     }
 
